@@ -23,7 +23,7 @@ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.set
 scene.add(new THREE.HemisphereLight(0xbad8ff,0x24130e,2.1));
 const key=new THREE.DirectionalLight(0xffe7c1,3.4);key.position.set(-5,10,7);key.castShadow=true;scene.add(key);
 const rim=new THREE.DirectionalLight(0x6a78d8,2);rim.position.set(8,5,-7);scene.add(rim);
-const floor=new THREE.Mesh(new THREE.CircleGeometry(6.8,64),new THREE.MeshStandardMaterial({color:0x1a1d28,roughness:.78,metalness:.15,transparent:true,opacity:.92}));floor.rotation.x=-Math.PI/2;floor.position.y=-1.15;floor.receiveShadow=true;scene.add(floor);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(6.8,64),new THREE.MeshStandardMaterial({color:0x1a1d28,roughness:.78,metalness:.15,transparent:true,opacity:.92}));floor.rotation.x=-Math.PI/2;floor.position.y=-1.15;floor.receiveShadow=true;scene.add(floor);const ground=new THREE.Mesh(new THREE.PlaneGeometry(200,200),new THREE.MeshStandardMaterial({color:0x0b0f18,roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-1.18;ground.receiveShadow=true;scene.add(ground);
 for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.RingGeometry(1.55+i*1.5,1.58+i*1.5,64),new THREE.MeshBasicMaterial({color:i%2?0x6d5479:0x9b7b50,transparent:true,opacity:.28,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=-1.12;scene.add(ring)}
 const rune=new THREE.Group();for(let i=0;i<12;i++){const a=i/12*Math.PI*2;const m=new THREE.Mesh(new THREE.BoxGeometry(.035,.012,.42),new THREE.MeshBasicMaterial({color:0xb9a267,transparent:true,opacity:.32}));m.position.set(Math.sin(a)*5.2,-1.1,Math.cos(a)*5.2);m.rotation.y=a;rune.add(m)}scene.add(rune);
 
@@ -86,7 +86,7 @@ function selectCard(idx){if(gameOver||busy)return;const card=hand[idx];if(card.c
 function laneAvailable(enemy=false){const side=enemy?enemySide:playerSide;for(let lane=0;lane<3;lane++){if(!side.some(u=>u.lane===lane))return lane}return -1}
 function playSelected(){return false}
 
-function summonPlayer(card,handIdx){const lane=laneAvailable(false);if(lane<0){toast('All three Vanguard lanes are occupied');return false}const mesh=makeCreature(card,false);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:false};playerSide.push(unit);scene.add(mesh);updateLayout();mana-=card.cost;hand.splice(handIdx,1);selected=null;const effect=summonEffects(mesh.position.clone(),false);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name);renderAll();return true}
+function summonPlayer(card,handIdx){const lane=laneAvailable(false);if(lane<0){toast('All three Vanguard lanes are occupied');return false}const mesh=makeCreature(card,false);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:false};playerSide.push(unit);scene.add(mesh);updateLayout();mana-=card.cost;hand.splice(handIdx,1);selected=null;const effect=summonEffects(mesh.position.clone(),false);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name);$('#turn-message').textContent=`${card.name} answers the rift.`;renderAll();return true}
 
 function summonEnemy(card){const lane=laneAvailable(true);if(lane<0)return;const mesh=makeCreature(card,true);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:true};enemySide.push(unit);scene.add(mesh);updateLayout();const effect=summonEffects(mesh.position.clone(),true);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name+' · Enemy',true);}
 
@@ -136,4 +136,4 @@ function animate(){requestAnimationFrame(animate);const t=performance.now()/1000
  renderer.render(scene,camera)
 }
 
-deck=shuffle(deckCards.map(cloneCard));draw(4);renderAll();animate();
+deck=shuffle(deckCards.map(cloneCard));const openingCheap=deck.findIndex(c=>c.cost<=1);if(openingCheap>=0)[deck[openingCheap],deck[deck.length-1]]=[deck[deck.length-1],deck[openingCheap]];draw(4);renderAll();animate();
