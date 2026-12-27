@@ -11,7 +11,7 @@ const deckCards=[
  {name:'Ebon Manticore',cost:5,atk:6,hp:4,kind:'NIGHT WYRM',type:'manticore',colors:['#424154','#a77091']},
  {name:'Crystal Ram',cost:2,atk:2,hp:4,kind:'EARTH ANCIENT',type:'golem',colors:['#638ba1','#b6d0d1']}
 ];
-let deck=[],hand=[],playerSide=[],enemySide=[],mana=1,maxMana=1,turn=1,playerLife=20,enemyLife=20,selected=null,gameOver=false,busy=false;
+let deck=[],enemyDeck=[],hand=[],enemyHand=[],playerSide=[],enemySide=[],mana=1,maxMana=1,enemyMana=1,enemyMaxMana=1,turn=1,playerLife=20,enemyLife=20,selected=null,gameOver=false,busy=false;
 
 const arena=$('#arena');
 const scene=new THREE.Scene();
@@ -69,6 +69,7 @@ window.addEventListener('resize',resize);resize();
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function cloneCard(c){return {...c}}
 function draw(n=1){for(let i=0;i<n;i++){if(deck.length&&hand.length<7){hand.push(cloneCard(deck.pop()))}}renderHand()}
+function drawEnemy(n=1){for(let i=0;i<n;i++){if(enemyDeck.length&&enemyHand.length<7)enemyHand.push(cloneCard(enemyDeck.pop()))}}
 function renderHand(){
  $('#hand-count').textContent=hand.length;$('#deck-count').textContent=deck.length;
  const handEl=$('#hand');handEl.innerHTML='';
@@ -88,7 +89,7 @@ function playSelected(){return false}
 
 function summonPlayer(card,handIdx){const lane=laneAvailable(false);if(lane<0){toast('All three Vanguard lanes are occupied');return false}const mesh=makeCreature(card,false);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:false};playerSide.push(unit);scene.add(mesh);updateLayout();mana-=card.cost;hand.splice(handIdx,1);selected=null;const effect=summonEffects(mesh.position.clone(),false);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name);$('#turn-message').textContent=`${card.name} answers the rift.`;renderAll();return true}
 
-function summonEnemy(card){const lane=laneAvailable(true);if(lane<0)return;const mesh=makeCreature(card,true);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:true};enemySide.push(unit);scene.add(mesh);updateLayout();const effect=summonEffects(mesh.position.clone(),true);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name+' · Enemy',true);}
+function summonEnemy(card,lane){if(lane===undefined||lane<0||enemySide.some(unit=>unit.lane===lane))return false;const mesh=makeCreature(card,true);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:true};enemySide.push(unit);scene.add(mesh);updateLayout();const effect=summonEffects(mesh.position.clone(),true);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name+' · Enemy',true);return true;}
 
 function banner(title,enemy=false){$('#banner-title').textContent=title;const b=$('#summon-banner');b.classList.add('show');setTimeout(()=>b.classList.remove('show'),1400)}
 function toast(text){const el=$('#arena-toast');el.textContent=text;el.classList.add('show');clearTimeout(el.hideTimer);el.hideTimer=setTimeout(()=>el.classList.remove('show'),1600)}
@@ -108,12 +109,40 @@ async function resolveCombat(enemyTurn){
  await delay(450);
  enemyTurnSequence();
 }
-function enemyTurnSequence(){
- const available=[...deckCards].sort(()=>Math.random()-.5);const cost=Math.min(maxMana,3+Math.floor(Math.random()*2));const card=available.find(c=>c.cost<=cost)||available[0];if(enemySide.length<3)summonEnemy(cloneCard(card));
- setTimeout(()=>{
-  for(const u of [...enemySide]){if(!gameOver)attack(u,true)}
-  setTimeout(()=>{nextPlayerTurn()},900);
- },700)
+function enemyLaneScore(card,lane){
+  const defender=playerSide.find(unit=>unit.lane===lane);
+  if(!defender)return 2.4+card.atk*.35+Math.min(enemyLife,card.atk)*.08;
+  const damage=Math.min(card.atk,defender.currentHp);
+  const retaliation=Math.min(defender.card.atk,card.hp);
+  return 1.5+damage*1.1+(card.atk>=defender.currentHp?2.8:0)-retaliation*.75-(defender.card.atk>=card.hp?1.4:0);
+}
+function chooseEnemyPlay(){
+  let best=null;
+  for(let handIndex=0;handIndex<enemyHand.length;handIndex++){
+   const card=enemyHand[handIndex];if(card.cost>enemyMana)continue;
+   for(let lane=0;lane<3;lane++){
+    if(enemySide.some(unit=>unit.lane===lane))continue;
+    const score=card.atk*1.25+card.hp*.9-card.cost*.2+enemyLaneScore(card,lane)+Math.random()*.01;
+    if(!best||score>best.score)best={handIndex,lane,score};
+   }
+  }
+  return best;
+}
+async function enemyTurnSequence(){
+  await delay(450);
+  $('#turn-message').textContent='The Ashen King gathers Essence…';
+  let play;
+  while(!gameOver&&(play=chooseEnemyPlay())){
+   const card=enemyHand.splice(play.handIndex,1)[0];enemyMana-=card.cost;
+   summonEnemy(card,play.lane);
+   await delay(520);
+  }
+  if(gameOver)return;
+  $('#turn-message').textContent='The Ashen King attacks…';
+  for(const unit of [...enemySide]){if(gameOver)return;await attack(unit,true)}
+  if(gameOver)return;
+  enemyMaxMana=Math.min(10,enemyMaxMana+1);enemyMana=enemyMaxMana;drawEnemy(1);
+  await delay(350);nextPlayerTurn();
 }
 async function attack(unit,enemy){
  const target=enemy?playerSide.find(u=>u.lane===unit.lane):enemySide.find(u=>u.lane===unit.lane);
@@ -136,4 +165,7 @@ function animate(){requestAnimationFrame(animate);const t=performance.now()/1000
  renderer.render(scene,camera)
 }
 
-deck=shuffle(deckCards.map(cloneCard));const openingCheap=deck.findIndex(c=>c.cost<=1);if(openingCheap>=0)[deck[openingCheap],deck[deck.length-1]]=[deck[deck.length-1],deck[openingCheap]];draw(4);renderAll();animate();
+deck=shuffle(deckCards.map(cloneCard));enemyDeck=shuffle(deckCards.map(cloneCard));
+const openingCheap=deck.findIndex(c=>c.cost<=1);if(openingCheap>=0)[deck[openingCheap],deck[deck.length-1]]=[deck[deck.length-1],deck[openingCheap]];
+const enemyOpeningCheap=enemyDeck.findIndex(c=>c.cost<=1);if(enemyOpeningCheap>=0)[enemyDeck[enemyOpeningCheap],enemyDeck[enemyDeck.length-1]]=[enemyDeck[enemyDeck.length-1],enemyDeck[enemyOpeningCheap]];
+draw(4);drawEnemy(4);enemyMaxMana=1;enemyMana=1;renderAll();animate();
