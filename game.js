@@ -1,166 +1,139 @@
-const CARDS=[
- {id:'moss',name:'Mossback Stag',cost:2,power:2,health:3,type:'Beast',text:'Gains +1 power while defending.',palette:['#7aaa63','#20463a']},
- {id:'wisp',name:'Rift Wisp',cost:1,power:1,health:2,type:'Spirit',text:'A quick spark born in the wilds.',palette:['#69e0c1','#276d73']},
- {id:'briar',name:'Briar Sentinel',cost:3,power:3,health:4,type:'Golem',text:'Rooted armor hardens its frame.',palette:['#a9b66b','#36512e']},
- {id:'wyrm',name:'Emberwing',cost:4,power:4,health:3,type:'Drake',text:'Flame follows every wingbeat.',palette:['#ef9a61','#704133']},
- {id:'thorn',name:'Thorn Witch',cost:2,power:2,health:2,type:'Wildkin',text:'Whispers from the old forest.',palette:['#ca79ad','#4d3152']},
- {id:'oak',name:'Ancient of Rhoan',cost:5,power:5,health:6,type:'Ancient',text:'The heart of the shattered wilds.',palette:['#d1b66d','#48623d']}
+import * as THREE from 'three';
+
+const $=(s)=>document.querySelector(s);
+const deckCards=[
+ {name:'Mosswing Drake',cost:2,atk:3,hp:2,kind:'FOREST WYRM',type:'dragon',colors:['#69a66d','#b4c37b']},
+ {name:'Ashen Wolf',cost:2,atk:2,hp:3,kind:'EMBER BEAST',type:'wolf',colors:['#9b5943','#d3a36f']},
+ {name:'Void Stalker',cost:3,atk:4,hp:2,kind:'RIFT PREDATOR',type:'stalker',colors:['#68618c','#c09bca']},
+ {name:'Golem Sentinel',cost:4,atk:3,hp:5,kind:'STONE WARDEN',type:'golem',colors:['#77766b','#b5b194']},
+ {name:'Storm Wisp',cost:1,atk:1,hp:2,kind:'SKY SPIRIT',type:'wisp',colors:['#5c91a1','#a3d2d4']},
+ {name:'Sunfang Lion',cost:3,atk:4,hp:3,kind:'SOLAR BEAST',type:'lion',colors:['#b17b3e','#efd27a']},
+ {name:'Ebon Manticore',cost:5,atk:6,hp:4,kind:'NIGHT WYRM',type:'manticore',colors:['#424154','#a77091']},
+ {name:'Crystal Ram',cost:2,atk:2,hp:4,kind:'EARTH ANCIENT',type:'golem',colors:['#638ba1','#b6d0d1']}
 ];
+let deck=[],hand=[],playerSide=[],enemySide=[],mana=1,maxMana=1,turn=1,playerLife=20,enemyLife=20,selected=null,gameOver=false,busy=false;
 
-const state={playerLife:20,enemyLife:20,playerMaxMana:1,enemyMaxMana:1,playerMana:1,enemyMana:1,round:1,turn:'player',playerField:[],enemyField:[],hand:[],deck:[],selected:null,playing:false,over:false};
+const arena=$('#arena');
+const scene=new THREE.Scene();
+scene.fog=new THREE.FogExp2(0x090d18,.018);
+const camera=new THREE.PerspectiveCamera(34,1,.1,100);
+camera.position.set(0,7.8,12.5);camera.lookAt(0,0,0);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;arena.appendChild(renderer.domElement);
 
-function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function cloneCard(c){const base=CARDS.find(x=>x.id===c.id)||c;return {...base,...c,uid:crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2),currentHealth:c.currentHealth??base.health,currentPower:c.currentPower??base.power,ready:c.ready??false}}
-function draw(player=true){if(state.deck.length){const c=cloneCard(state.deck.pop());if(player)state.hand.push(c);else state.enemyField.push(cloneCard(c));return c}}
+scene.add(new THREE.HemisphereLight(0xbad8ff,0x24130e,2.1));
+const key=new THREE.DirectionalLight(0xffe7c1,3.4);key.position.set(-5,10,7);key.castShadow=true;scene.add(key);
+const rim=new THREE.DirectionalLight(0x6a78d8,2);rim.position.set(8,5,-7);scene.add(rim);
+const floor=new THREE.Mesh(new THREE.CircleGeometry(6.8,64),new THREE.MeshStandardMaterial({color:0x1a1d28,roughness:.78,metalness:.15,transparent:true,opacity:.92}));floor.rotation.x=-Math.PI/2;floor.position.y=-1.15;floor.receiveShadow=true;scene.add(floor);
+for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.RingGeometry(1.55+i*1.5,1.58+i*1.5,64),new THREE.MeshBasicMaterial({color:i%2?0x6d5479:0x9b7b50,transparent:true,opacity:.28,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=-1.12;scene.add(ring)}
+const rune=new THREE.Group();for(let i=0;i<12;i++){const a=i/12*Math.PI*2;const m=new THREE.Mesh(new THREE.BoxGeometry(.035,.012,.42),new THREE.MeshBasicMaterial({color:0xb9a267,transparent:true,opacity:.32}));m.position.set(Math.sin(a)*5.2,-1.1,Math.cos(a)*5.2);m.rotation.y=a;rune.add(m)}scene.add(rune);
 
-function init(){
- state.deck=shuffle(CARDS.flatMap(c=>[c,c,c,c])).map(c=>c?{...c,palette:[...c.palette]}:cloneCard(CARDS[0]));
- state.hand=[];
- for(let i=0;i<5;i++)draw(true);
- render();
- bind();
-}
-
-function bind(){
- document.getElementById('endTurn').addEventListener('click',endTurn);
- document.getElementById('helpBtn').addEventListener('click',()=>document.getElementById('helpModal').classList.add('show'));
- document.getElementById('closeHelp').addEventListener('click',()=>document.getElementById('helpModal').classList.remove('show'));
- document.getElementById('restart').addEventListener('click',()=>location.reload());
- document.getElementById('summonClose').addEventListener('click',()=>document.getElementById('summon').classList.remove('show'));
-}
-
-function manaPips(el,count,max){el.innerHTML='';for(let i=0;i<10;i++){const p=document.createElement('span');p.className='pip'+(i<count?' filled':'')+(i>=max?' empty':'');el.appendChild(p)}}
-
-function render(){
- document.getElementById('playerLife').textContent=state.playerLife;
- document.getElementById('enemyLife').textContent=state.enemyLife;
- document.getElementById('enemyLifeFill').style.width=Math.max(0,state.enemyLife/20*100)+'%';
- document.querySelector('.player-info .life-fill').style.width=Math.max(0,state.playerLife/20*100)+'%';
- manaPips(document.getElementById('playerMana'),state.playerMana,state.playerMaxMana);
- manaPips(document.getElementById('enemyMana'),state.enemyMana,state.enemyMaxMana);
- document.getElementById('deckCount').textContent=state.deck.length;
- document.getElementById('handCount').textContent=state.hand.length+' / 8';
- document.getElementById('turnChip').textContent=`${state.turn==='player'?'Your turn':'King’s turn'} · Round ${state.round}`;
- document.getElementById('endTurn').disabled=state.turn!=='player'||state.playing||state.over;
- renderHand();renderZones();
-}
-
-function renderHand(){
- const hand=document.getElementById('hand');hand.innerHTML='';
- state.hand.forEach(card=>{
-  const el=document.createElement('div');el.className='card'+(state.selected?.uid===card.uid?' selected':'')+(card.cost>state.playerMana?' unavailable':'');
-  el.innerHTML=`<div class="cost">${card.cost}</div><div class="card-art ${card.id}"><canvas></canvas></div><div class="card-body"><div class="card-name">${card.name}</div><div class="card-kind">${card.type}</div><div class="card-text">${card.text}</div><div class="card-stats">${card.power} / ${card.health}</div></div>`;
-  el.addEventListener('click',()=>playCard(card));drawCardArt(el.querySelector('canvas'),card,'card');hand.appendChild(el);
- });
-}
-
-function renderZones(){
- const p=document.getElementById('playerZone'),e=document.getElementById('enemyZone');p.innerHTML='';e.innerHTML='';
- state.playerField.forEach(c=>p.appendChild(creatureEl(c,true)));
- state.enemyField.forEach(c=>e.appendChild(creatureEl(c,false)));
-}
-
-function creatureEl(c,player){
- const el=document.createElement('div');el.className='creature'+(c.ready?' ready':'')+(state.selected?.uid===c.uid?' selected':'');
- el.innerHTML=`<div class="creature-art ${c.id}"><canvas></canvas><div class="creature-shadow"></div></div><div class="creature-meta"><div class="creature-name">${c.name}</div><div class="power-row"><span>ATK ${c.currentPower}</span><span>♥ ${c.currentHealth}</span></div></div>`;
- el.addEventListener('click',ev=>{ev.stopPropagation();if(player)selectAttacker(c);else if(state.selected)attack(state.selected,c)});
- drawCardArt(el.querySelector('canvas'),c,'creature');return el;
-}
-
-function drawCardArt(canvas,c,mode){
- const dpr=Math.min(window.devicePixelRatio||1,2),w=canvas.clientWidth||140,h=canvas.clientHeight||100;canvas.width=w*dpr;canvas.height=h*dpr;
- const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);const g=ctx.createRadialGradient(w*.5,h*.55,5,w*.5,h*.55,w*.7);g.addColorStop(0,c.palette[0]);g.addColorStop(.55,c.palette[1]);g.addColorStop(1,'#091712');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- ctx.globalAlpha=.25;ctx.strokeStyle='#c8d7a7';ctx.lineWidth=1;for(let i=0;i<7;i++){ctx.beginPath();ctx.moveTo(w*.5,h*.9);ctx.quadraticCurveTo(w*(.15+i*.12),h*.45,w*(.2+i*.1),h*.05);ctx.stroke()}ctx.globalAlpha=1;
- ctx.fillStyle='#07130f';ctx.beginPath();ctx.ellipse(w*.5,h*.78,w*.28,h*.1,0,0,Math.PI*2);ctx.fill();
- ctx.save();ctx.translate(w*.5,h*.52);
- ctx.fillStyle=c.palette[0];ctx.strokeStyle=c.palette[1];ctx.lineWidth=2;
- if(c.id==='moss'||c.id==='briar'||c.id==='oak'||c.id==='wyrm'||c.id==='thorn'||c.id==='wisp'){
-  ctx.beginPath();ctx.moveTo(-w*.18,h*.18);ctx.quadraticCurveTo(-w*.28,-h*.12,-w*.05,-h*.28);ctx.quadraticCurveTo(w*.18,-h*.32,w*.22,-h*.05);ctx.quadraticCurveTo(w*.28,h*.16,w*.12,h*.26);ctx.closePath();ctx.fill();ctx.stroke();
-  ctx.beginPath();ctx.moveTo(-w*.16,-h*.18);ctx.lineTo(-w*.28,-h*.38);ctx.lineTo(-w*.06,-h*.25);ctx.moveTo(w*.16,-h*.18);ctx.lineTo(w*.28,-h*.38);ctx.lineTo(w*.07,-h*.25);ctx.stroke();
-  ctx.fillStyle='#f2df9b';ctx.beginPath();ctx.arc(-w*.07,-h*.1,2.2,0,7);ctx.arc(w*.07,-h*.1,2.2,0,7);ctx.fill();
+function makeCreature(card,enemy=false){
+ const g=new THREE.Group();const c1=new THREE.Color(card.colors[0]),c2=new THREE.Color(card.colors[1]);
+ const mat=new THREE.MeshStandardMaterial({color:c1,roughness:.45,metalness:.12});
+ const dark=new THREE.MeshStandardMaterial({color:new THREE.Color(card.colors[0]).multiplyScalar(.55),roughness:.7});
+ if(card.type==='golem'||card.type==='manticore'){
+  const body=new THREE.Mesh(new THREE.DodecahedronGeometry(.75,1),mat);body.scale.set(1,1.15,.8);body.position.y=.15;body.castShadow=true;g.add(body);
+  const head=new THREE.Mesh(new THREE.DodecahedronGeometry(.42,0),mat);head.position.set(0,1.05,.12);head.castShadow=true;g.add(head);
+  for(const s of [-1,1]){const horn=new THREE.Mesh(new THREE.ConeGeometry(.09,.6,6),dark);horn.position.set(s*.34,.8,.05);horn.rotation.z=s*.5;g.add(horn)}
+ }else{
+  const body=new THREE.Mesh(new THREE.CapsuleGeometry(.38,.72,5,10),mat);body.position.y=.15;body.castShadow=true;g.add(body);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(.35,16,12),mat);head.position.set(0,.92,.12);head.scale.set(.9,1.05,.85);head.castShadow=true;g.add(head);
+  for(const s of [-1,1]){
+   const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.12,.58,4,8),dark);leg.position.set(s*.22,-.55,.0);leg.rotation.z=s*.12;leg.castShadow=true;g.add(leg);
+   const wing=new THREE.Mesh(new THREE.ConeGeometry(.45,1.05,4),new THREE.MeshStandardMaterial({color:c2,roughness:.5,side:THREE.DoubleSide,transparent:true,opacity:.82}));wing.position.set(s*.58,.32,-.05);wing.rotation.z=s*.9;wing.scale.set(.7,1,.25);g.add(wing);
+  }
+  const snout=new THREE.Mesh(new THREE.ConeGeometry(.16,.38,8),dark);snout.position.set(0,.88,.4);snout.rotation.x=Math.PI/2;g.add(snout);
  }
- ctx.restore();
+ if(card.type==='dragon'||card.type==='manticore'||card.type==='wisp'){
+  for(const s of [-1,1]){const wing=new THREE.Mesh(new THREE.ConeGeometry(.75,1.7,5),new THREE.MeshStandardMaterial({color:c2,roughness:.5,side:THREE.DoubleSide,transparent:true,opacity:.8}));wing.position.set(s*.75,.55,-.1);wing.rotation.z=s*1.05;wing.scale.set(.55,1,.12);g.add(wing)}
+ }
+ const eyeMat=new THREE.MeshBasicMaterial({color:enemy?0xff795f:0x86d6cc});for(const s of [-1,1]){const eye=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),eyeMat);eye.position.set(s*.12,1.02,.42);g.add(eye)}
+ g.scale.setScalar(card.hp>=5?1.12:.88+(card.atk*.025));g.userData={card,enemy,baseY:enemy?-.2:-.2,phase:Math.random()*6};
+ if(enemy){g.rotation.y=Math.PI}
+ return g;
 }
 
-function playCard(card){
- if(state.turn!=='player'||state.playing||state.over)return toast('Wait for your turn');
- if(card.cost>state.playerMana)return toast('Not enough mana');
- if(state.playerField.length>=5)return toast('Your field is full');
- state.playerMana-=card.cost;state.hand=state.hand.filter(c=>c.uid!==card.uid);
- const summon=cloneCard(card);state.playerField.push(summon);state.selected=null;
- summonEffect(summon);render();
+function summonEffects(pos,enemy=false){
+ const group=new THREE.Group();const mat=new THREE.MeshBasicMaterial({color:enemy?0xe66d62:0x75b9bd,transparent:true,opacity:.9,side:THREE.DoubleSide,depthWrite:false});
+ for(let i=0;i<3;i++){const ring=new THREE.Mesh(new THREE.RingGeometry(.7+i*.28,.74+i*.28,48),mat.clone());ring.rotation.x=-Math.PI/2;ring.position.y=-.95+i*.05;group.add(ring)}
+ for(let i=0;i<18;i++){const a=i/18*Math.PI*2;const p=new THREE.Mesh(new THREE.BoxGeometry(.025,.7,.025),mat.clone());p.position.set(Math.sin(a)*1.15,-.55,Math.cos(a)*1.15);p.rotation.z=(Math.random()-.5)*.5;group.add(p)}
+ group.position.copy(pos);scene.add(group);group.userData.effect={life:1};return group;
 }
 
-function summonEffect(c){
- const s=document.getElementById('summon');document.getElementById('summonName').textContent=c.name;document.getElementById('summonType').textContent=c.type+' · '+c.currentPower+' / '+c.currentHealth;
- const stage=document.getElementById('summonStage');stage.querySelectorAll('.summon-art').forEach(x=>x.remove());
- const art=document.createElement('canvas');art.className='summon-art';stage.appendChild(art);drawCardArt(art,c,'summon');
- s.classList.add('show');setTimeout(()=>document.getElementById('flash').classList.add('on'),120);setTimeout(()=>document.getElementById('flash').classList.remove('on'),620);
+function updateLayout(){
+ [...playerSide,...enemySide].forEach((unit)=>{const side=unit.enemy?'enemy':'player';const lane=unit.lane;const laneX=(lane-1)*2.25;unit.mesh.position.x=laneX;unit.mesh.position.z=side==='enemy'?-3.25:2.35;unit.mesh.position.y=-.18});
+}
+function resize(){const r=arena.getBoundingClientRect();camera.aspect=r.width/r.height;camera.updateProjectionMatrix();renderer.setSize(r.width,r.height,false)}
+window.addEventListener('resize',resize);resize();
+
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function cloneCard(c){return {...c}}
+function draw(n=1){for(let i=0;i<n;i++){if(deck.length&&hand.length<7){hand.push(cloneCard(deck.pop()))}}renderHand()}
+function renderHand(){
+ $('#hand-count').textContent=hand.length;$('#deck-count').textContent=deck.length;
+ const handEl=$('#hand');handEl.innerHTML='';
+ hand.forEach((card,idx)=>{const el=document.createElement('article');el.className='card'+(card.cost>mana?' disabled':'')+(selected===idx?' selected':'');el.style.setProperty('--glow',card.colors[0]);el.style.setProperty('--dark',card.colors[0]);el.innerHTML=`<div class="card-top"><span class="card-name">${card.name}</span><span class="cost">${card.cost}</span></div><div class="card-art" data-art="${idx}"></div><div class="card-bottom"><span class="card-kind">${card.kind}</span></div><div class="card-stat"><span class="stat attack">${card.atk}</span><span class="stat health">${card.hp}</span></div>`;
+ el.addEventListener('click',()=>selectCard(idx));el.addEventListener('mouseenter',()=>showInspect(card));el.addEventListener('mouseleave',()=>$('#card-inspect').classList.remove('show'));handEl.appendChild(el);createMiniArt(el.querySelector('.card-art'),card)});
+}
+function showInspect(card){const el=$('#card-inspect');el.textContent=`${card.name} · ${card.kind} — ${card.atk} attack / ${card.hp} vitality`;el.classList.add('show')}
+
+function createMiniArt(el,card){
+ const c=document.createElement('canvas');el.appendChild(c);const mini=new THREE.WebGLRenderer({canvas:c,alpha:true,antialias:true});mini.setSize(94,78);const s=new THREE.Scene();const cam=new THREE.PerspectiveCamera(35,94/78,.1,20);cam.position.set(0,.8,4);s.add(new THREE.HemisphereLight(0xffffff,card.colors[0],2));const m=makeCreature(card,false);m.scale.setScalar(.7);m.position.y=-.55;s.add(m);mini.render(s,cam);
 }
 
-function selectAttacker(c){
- if(state.turn!=='player')return;
- if(!c.ready)return toast('This creature is still summoning');
- state.selected=state.selected?.uid===c.uid?null:c;render();
- document.getElementById('centerNote').textContent=state.selected?'Choose an enemy creature or the Hollow King':'Select a creature, then choose a target';
+function selectCard(idx){if(gameOver||busy)return;const card=hand[idx];if(card.cost>mana){toast('Not enough Essence');return}selected=selected===idx?null:idx;renderHand();if(selected!==null){$('#turn-message').textContent=`${card.name} — ${card.cost} Essence to summon`}}
+
+function laneAvailable(enemy=false){const side=enemy?enemySide:playerSide;for(let lane=0;lane<3;lane++){if(!side.some(u=>u.lane===lane))return lane}return -1}
+function playSelected(){return false}
+
+function summonPlayer(card,handIdx){const lane=laneAvailable(false);if(lane<0){toast('All three Vanguard lanes are occupied');return false}const mesh=makeCreature(card,false);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:false};playerSide.push(unit);scene.add(mesh);updateLayout();mana-=card.cost;hand.splice(handIdx,1);selected=null;const effect=summonEffects(mesh.position.clone(),false);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name);renderAll();return true}
+
+function summonEnemy(card){const lane=laneAvailable(true);if(lane<0)return;const mesh=makeCreature(card,true);const unit={card:cloneCard(card),lane,mesh,currentHp:card.hp,enemy:true};enemySide.push(unit);scene.add(mesh);updateLayout();const effect=summonEffects(mesh.position.clone(),true);setTimeout(()=>scene.remove(effect),900);mesh.scale.multiplyScalar(.1);mesh.userData.baseScale=card.hp>=5?1.12:.88+(card.atk*.025);mesh.userData.summoning={life:1};banner(card.name+' · Enemy',true);}
+
+function banner(title,enemy=false){$('#banner-title').textContent=title;const b=$('#summon-banner');b.classList.add('show');setTimeout(()=>b.classList.remove('show'),1400)}
+function toast(text){const el=$('#arena-toast');el.textContent=text;el.classList.add('show');clearTimeout(el.hideTimer);el.hideTimer=setTimeout(()=>el.classList.remove('show'),1600)}
+
+function renderAll(){renderHand();$('#mana-current').textContent=mana;$('#mana-max').textContent=maxMana;$('#player-life').textContent=playerLife;$('#enemy-life').textContent=enemyLife;$('#turn-label').textContent=`TURN ${turn}`}
+
+$('#end-turn').addEventListener('click',endTurn);
+$('#arena').addEventListener('click',(e)=>{if(selected===null)return;const card=hand[selected];if(card)summonPlayer(card,selected)});
+$('#rules-button').addEventListener('click',()=>{$('#modal-backdrop').hidden=false});$('#modal-close').addEventListener('click',()=>{$('#modal-backdrop').hidden=true});$('#modal-ok').addEventListener('click',()=>{$('#modal-backdrop').hidden=true});
+
+function endTurn(){if(gameOver||busy)return;busy=true;$('#end-turn').disabled=true;$('#turn-message').textContent='The enemy answers…';resolveCombat(false)}
+
+async function resolveCombat(enemyTurn){
+ await delay(350);
+ for(const unit of [...playerSide]){if(gameOver)return;await attack(unit,false)}
+ if(gameOver)return;
+ await delay(450);
+ enemyTurnSequence();
+}
+function enemyTurnSequence(){
+ const available=[...deckCards].sort(()=>Math.random()-.5);const cost=Math.min(maxMana,3+Math.floor(Math.random()*2));const card=available.find(c=>c.cost<=cost)||available[0];if(enemySide.length<3)summonEnemy(cloneCard(card));
+ setTimeout(()=>{
+  for(const u of [...enemySide]){if(!gameOver)attack(u,true)}
+  setTimeout(()=>{nextPlayerTurn()},900);
+ },700)
+}
+async function attack(unit,enemy){
+ const target=enemy?playerSide.find(u=>u.lane===unit.lane):enemySide.find(u=>u.lane===unit.lane);
+ const start=unit.mesh.position.clone();
+ const targetPos=target?.mesh.position.clone()||new THREE.Vector3(unit.mesh.position.x,0,enemy?5:-5);
+ unit.mesh.userData.attack={life:1,start,target:targetPos};
+ await delay(600);
+ if(target){target.currentHp-=unit.card.atk;unit.currentHp-=target.card.atk;if(unit.currentHp<=0)removeUnit(unit);if(target.currentHp<=0)removeUnit(target)}else if(enemy){playerLife-=unit.card.atk}else{enemyLife-=unit.card.atk}
+ renderAll();if(playerLife<=0||enemyLife<=0){finishGame();return}
+}
+function removeUnit(unit){const side=unit.enemy?enemySide:playerSide;const i=side.indexOf(unit);if(i>=0)side.splice(i,1);if(unit.mesh){burst(unit.mesh.position.clone(),unit.enemy);scene.remove(unit.mesh)}updateLayout()}
+function burst(pos,enemy){const g=new THREE.Group();for(let i=0;i<14;i++){const p=new THREE.Mesh(new THREE.SphereGeometry(.04,6,6),new THREE.MeshBasicMaterial({color:enemy?0xff7a61:0x7ed2ca}));p.position.copy(pos);p.userData.vel=new THREE.Vector3((Math.random()-.5)*.12,Math.random()*.14,(Math.random()-.5)*.12);g.add(p)}scene.add(g);setTimeout(()=>scene.remove(g),700);g.userData.particles=true}
+function finishGame(){gameOver=true;const won=enemyLife<=0;banner(won?'VICTORY':'THE RIFT CLAIMS YOU',!won);$('#turn-message').textContent=won?'Victory — the enemy champion has fallen.':'Defeat — your life has fallen to zero.';$('#end-turn').disabled=false;$('#end-turn').textContent=won?'PLAY AGAIN':'TRY AGAIN';$('#end-turn').onclick=()=>location.reload()}
+function nextPlayerTurn(){if(gameOver)return;turn++;maxMana=Math.min(10,turn);mana=maxMana;busy=false;$('#end-turn').disabled=false;$('#end-turn').innerHTML='END TURN <span>↗</span>';$('#turn-message').textContent='Your turn — summon a champion to the rift.';draw(1);renderAll()}
+const delay=(ms)=>new Promise(r=>setTimeout(r,ms));
+
+function animate(){requestAnimationFrame(animate);const t=performance.now()/1000;
+ scene.traverse(o=>{if(o.userData?.phase!==undefined){o.position.y=o.userData.baseY+Math.sin(t*1.6+o.userData.phase)*.025;o.rotation.z=Math.sin(t*.8+o.userData.phase)*.025}});
+ scene.children.forEach(o=>{if(o.userData?.effect){o.userData.effect.life-=.018;o.scale.setScalar(1+(1-o.userData.effect.life)*.25);o.children.forEach(c=>{if(c.material)c.material.opacity=Math.max(0,o.userData.effect.life*.8)});if(o.userData.effect.life<=0)scene.remove(o)}if(o.userData?.summoning){o.userData.summoning.life-=.035;const s=THREE.MathUtils.lerp(.1,1,1-o.userData.summoning.life);o.scale.setScalar(s*o.userData.baseScale||s);o.position.y=-.18+Math.max(0,.2-o.userData.summoning.life*.2);if(o.userData.summoning.life<=0){delete o.userData.summoning}}if(o.userData?.attack){const x=o.userData.attack;x.life-=.035;const p=(1-x.life);const y=Math.sin(p*Math.PI)*1.1;o.position.lerpVectors(x.start,x.target,Math.sin(p*Math.PI/2));o.position.y+=y*.35;if(x.life<=0){o.position.copy(x.start);delete o.userData.attack}}if(o.userData?.particles){o.children.forEach(p=>{p.position.add(p.userData.vel);p.userData.vel.y-=.008;p.material.opacity-=.018})}});
+ renderer.render(scene,camera)
 }
 
-function attack(attacker,target){
- if(!attacker||!target||attacker.ready===false)return;
- attacker.ready=false;
- target.currentHealth-=attacker.currentPower;
- attacker.currentHealth-=target.currentPower;
- flashArena();
- if(attacker.currentHealth<=0)state.playerField=state.playerField.filter(c=>c.uid!==attacker.uid);
- if(target.currentHealth<=0)state.enemyField=state.enemyField.filter(c=>c.uid!==target.uid);
- state.selected=null;render();
- if(checkEnd())return;
-}
-
-function directAttack(attacker){
- if(!attacker)return;
- attacker.ready=false;state.enemyLife-=attacker.currentPower;state.selected=null;flashArena();render();
- if(checkEnd())return;
-}
-
-function flashArena(){const f=document.getElementById('flash');f.classList.add('on');setTimeout(()=>f.classList.remove('on'),220)}
-function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),1400)}
-
-function endTurn(){
- if(state.turn!=='player'||state.over)return;
- state.turn='enemy';state.selected=null;render();
- setTimeout(enemyTurn,700);
-}
-
-function enemyTurn(){
- if(state.over)return;
- state.enemyMaxMana=Math.min(10,state.round+1);state.enemyMana=state.enemyMaxMana;
- const affordable=shuffle(CARDS.filter(c=>c.cost<=state.enemyMana));
- const card=affordable.find(c=>state.enemyField.length<5&&c.cost<=state.enemyMana);
- if(card&&state.enemyField.length<5){const c=cloneCard(card);c.ready=false;state.enemyField.push(c);state.enemyMana-=c.cost;render();toast('The Hollow King summons '+c.name)}
- setTimeout(()=>{enemyAttack();},700);
-}
-
-function enemyAttack(){
- if(state.over)return;
- const attackers=[...state.enemyField];
- attackers.forEach((c,i)=>setTimeout(()=>{
-  if(state.over)return;
-  c.ready=true;if(state.playerField.length){const target=[...state.playerField].sort((a,b)=>a.currentHealth-b.currentHealth)[0];target.currentHealth-=c.currentPower;c.currentHealth-=target.currentPower;flashArena();if(c.currentHealth<=0)state.enemyField=state.enemyField.filter(x=>x.uid!==c.uid);if(target.currentHealth<=0)state.playerField=state.playerField.filter(x=>x.uid!==target.uid)}else{state.playerLife-=c.currentPower;flashArena()}
-  render();checkEnd();
- },i*550));
- setTimeout(playerTurn,attackers.length*550+700);
-}
-
-function playerTurn(){
- if(state.over)return;state.round++;state.turn='player';state.playerMaxMana=Math.min(10,state.round);state.playerMana=state.playerMaxMana;
- state.playerField.forEach(c=>c.ready=true);state.enemyField.forEach(c=>c.ready=false);draw(true);draw(true);render();
-}
-
-function checkEnd(){
- if(state.enemyLife<=0||state.playerLife<=0){state.over=true;const won=state.enemyLife<=0;const over=document.getElementById('gameOver');document.getElementById('resultTitle').textContent=won?'VICTORY':'DEFEAT';document.getElementById('resultText').textContent=won?'The rift answers to you.':'The Hollow King claims the wilds.';document.getElementById('resultMark').textContent=won?'✦':'☾';over.classList.add('show');return true}return false}
-
-function portraitAttack(){if(state.turn==='player'&&state.selected)directAttack(state.selected)}
-document.querySelector('.enemy-info .portrait').addEventListener('click',portraitAttack);
-
-init();
+deck=shuffle(deckCards.map(cloneCard));draw(4);renderAll();animate();
